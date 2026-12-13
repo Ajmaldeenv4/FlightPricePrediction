@@ -2,7 +2,7 @@
 
 Flight ticket prices change from day to day and are hard to guess. This project analyses **10,683 domestic Indian flights (March–June 2019)** and builds a machine-learning model that predicts the ticket price from the airline, route, date, timings, duration and number of stops. It helps **travellers** plan when and with whom to fly, and shows **airlines** what drives the fares customers pay.
 
-> **Production model:** tuned **LightGBM**, with a cross-validated R² of **0.909**, test R² of **0.912** and mean absolute error of **₹656**. About **76 %** of test flights are priced within ±10 % of the true fare.
+> **Production model:** tuned **LightGBM**, with a cross-validated R² of **0.909**, test R² of **0.912** and mean absolute error of **₹656**. About **76 %** of test flights are priced within ±10 % of the true fare. On a stricter **future-date test** (train on March–May, predict June) it reaches **R² 0.82, MAE ₹1,129**.
 
 Everything is in one Jupyter notebook: **[FlightPricePrediction.ipynb](FlightPricePrediction.ipynb)**. There is also a pre-rendered HTML copy, [FlightPricePrediction.html](FlightPricePrediction.html).
 
@@ -15,10 +15,11 @@ Everything is in one Jupyter notebook: **[FlightPricePrediction.ipynb](FlightPri
 4. [Key findings from the data analysis](#key-findings-from-the-data-analysis)
 5. [Model comparison](#model-comparison)
 6. [Production model](#production-model)
-7. [Challenges faced](#challenges-faced)
-8. [Repository structure](#repository-structure)
-9. [How to run](#how-to-run)
-10. [Limitations and next steps](#limitations-and-next-steps)
+7. [Future-date test (train Mar–May → predict June)](#future-date-test-train-marmay--predict-june)
+8. [Challenges faced](#challenges-faced)
+9. [Repository structure](#repository-structure)
+10. [How to run](#how-to-run)
+11. [Limitations and next steps](#limitations-and-next-steps)
 
 ---
 
@@ -27,7 +28,7 @@ Everything is in one Jupyter notebook: **[FlightPricePrediction.ipynb](FlightPri
 | Deliverable | Notebook section |
 |---|---|
 | **Task 1:** complete data analysis report | §2 – §5 |
-| **Task 2:** predictive model for future flight prices | §6 – §9 |
+| **Task 2:** predictive model for future flight prices | §6 – §9, including the §9.4 future-date test |
 | **Model comparison report** and the best model for production | §8 – §9.3 |
 | **Report on challenges faced** | §10 |
 
@@ -64,7 +65,7 @@ Raw Excel ─► Cleaning ─► Feature engineering ─► EDA ─► 11 models
    Dropped `Route`, which repeats Source, Destination and Stops.
 3. **EDA.** Looked at price against every feature, with a written insight under each chart.
 4. **Modelling.** Split the data 80/20 for training and testing. Every model runs inside a scikit-learn `Pipeline` so nothing from the test set leaks into training. Categories are one-hot encoded, with rare ones pooled together. Scaling is applied only to the models that need it.
-5. **Evaluation.** Each model is scored on test R², MAE, RMSE and MAPE, plus 5-fold cross-validated R² mean ± std. Train and test R² are compared to check for over-fitting, and fit and predict times are recorded.
+5. **Evaluation.** Each model is scored on test R², MAE, RMSE and MAPE, plus 5-fold cross-validated R² mean ± std. Train and test R² are compared to check for over-fitting, and fit and predict times are recorded. A separate **future-date test** trains on March–May and tests on June.
 6. **Tuning.** `RandomizedSearchCV` was run on the two strongest boosting models. The final pick is based on **cross-validated R²**, not a single test split.
 
 ## Key findings from the data analysis
@@ -137,9 +138,30 @@ predict_price("IndiGo", "Delhi", "Cochin", "15/06/2019", "09:00", "16:30", stops
 # ≈ ₹7,985   (Jet Airways on the same trip ≈ ₹14,044; the same IndiGo flight on 06/03/2019 ≈ ₹11,650)
 ```
 
+## Future-date test (train Mar–May → predict June)
+
+The random 80/20 split tests on flights from the same months as the training data. To check how the model does on **future** travel dates, notebook §9.4 retrains every model on **March–May** flights only and tests on **June** flights it has never seen. Each model keeps its hyper-parameters; only the training data changes.
+
+![Future-date test](images/future_june_test.png)
+
+| Model | R² (June) | MAE (June) | MAPE | Within ±10 % | R² on random split |
+|---|---|---|---|---|---|
+| **LightGBM (tuned)**, production | **0.819** | **₹1,129** | 13.7 % | **52 %** | 0.912 |
+| Random Forest | 0.820 | ₹1,152 | 12.9 % | 50 % | 0.895 |
+| XGBoost (tuned) | 0.770 | ₹1,246 | 15.1 % | 50 % | 0.911 |
+| Linear Regression | 0.718 | ₹1,545 | 20.0 % | 34 % | 0.661 |
+| Naive baseline (median fare for same airline + source + stops) | 0.702 | ₹1,538 | 17.3 % | 36 % | – |
+| Decision Tree | 0.665 | ₹1,349 | 14.7 % | 50 % | 0.831 |
+
+- **Accuracy drops on unseen future dates, as expected.** R² falls from 0.91 to 0.82 and MAE rises from ₹656 to ₹1,129. The random split was optimistic, so this is the more honest estimate for travellers planning ahead.
+- **The model still clearly beats the naive baseline and linear regression,** and it tracks the day-to-day changes in June fares closely.
+- **It over-predicts June fares by about ₹537 on average.** The training months, especially March, were dearer, and without a booking date the model can't tell that June flights were booked further ahead.
+- **LightGBM stays the production choice.** It ties with Random Forest on future data and has the best cross-validated score. XGBoost and the single decision tree lose more accuracy on future dates.
+- **Takeaway:** retrain regularly on the most recent data.
+
 ## Challenges faced
 
-The notebook (§10) explains all 14 challenges, with the technique used and the reason for each. The main ones:
+The notebook (§10) explains all 15 challenges, with the technique used and the reason for each. The main ones:
 
 | Challenge | What was done | Why |
 |---|---|---|
@@ -152,6 +174,7 @@ The notebook (§10) explains all 14 challenges, with the technique used and the 
 | Multicollinearity (stops, duration, next-day flag) | Chose tree models | Trees are not affected by correlated inputs |
 | Over-fitting (decision tree) | Used ensembles and 5-fold CV, reported the train–test gap, picked on CV | So the chosen model generalises |
 | No booking date (days before departure) | Used the journey date as a proxy | It's the best signal available. Collecting booking dates is the top improvement |
+| A random split is optimistic for forecasting | Added a time-based hold-out: train Mar–May, test June | Gives an honest accuracy figure for future travel dates |
 
 ## Repository structure
 
@@ -200,7 +223,7 @@ model, features = bundle["model"], bundle["features"]
 
 - **No booking date.** "Days before departure" is usually the strongest real-world fare driver, and it isn't in the data.
 - **Narrow window.** The data covers 4 months of 2019 and 5 routes, so predictions for other seasons, routes or years are extrapolation. Jet Airways, for example, stopped flying in April 2019.
-- **Random split.** The test set comes from the same months as the training data. A time-based split would measure true *future* accuracy better.
+- **Future accuracy is lower than the headline figure.** On the time-based test, R² is 0.82 rather than 0.91, and the model over-predicts by about ₹537 when it has to extrapolate to a later month.
 - **Next steps:**
   - collect booking dates and more recent data
   - add more routes

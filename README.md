@@ -1,4 +1,4 @@
-# ✈️ Flight Fare Prediction
+# Flight Fare Prediction
 
 Flight ticket prices change from day to day and are hard to guess. This project analyses **10,683 domestic Indian flights (March–June 2019)** and builds a machine-learning model that predicts the ticket price from the airline, route, date, timings, duration and number of stops. It helps **travellers** plan when and with whom to fly, and shows **airlines** what drives the fares customers pay.
 
